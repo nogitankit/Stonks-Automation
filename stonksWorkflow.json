@@ -1,0 +1,297 @@
+{
+  "name": "My workflow",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "const totalItems = items.length;\nconst tickerCount = totalItems/2;\nconst returnData = [];\n\nfor (let i = 0; i < tickerCount; i++) {\n  const stockData = items[i].json;\n  // Access the full text from the Gemini response\n  const aiPart = items[i + tickerCount].json.content.parts[0].text;\n\n  // REMOVE the .split('(') line. Just trim the whitespace.\n  const cleanVibe = aiPart.trim();\n\n  returnData.push({\n    json: {\n      ticker: stockData.ticker,\n      name: stockData.name,\n      price: stockData.currentPrice,\n      change: `${stockData.percentChange}%`,\n      range: `${stockData.weeklyLow} - ${stockData.weeklyHigh}`,\n      // Now the full analysis will show up in your email\n      vibeCheck: cleanVibe \n    }\n  });\n}\n\nreturn returnData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        992,
+        48
+      ],
+      "id": "3c1df781-164f-489d-8270-59ace1695ddd",
+      "name": "organize-stonks"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        880,
+        304
+      ],
+      "id": "4a7926a4-f2b6-42f7-961b-2bb65f7819a1",
+      "name": "Error Trigger"
+    },
+    {
+      "parameters": {
+        "chatId": "981700948",
+        "text": "=your n8n node failed.\nProbably cause : yahoo-finance: down",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1104,
+        304
+      ],
+      "id": "a0d89d54-be49-457b-9128-3f8b600b39e8",
+      "name": "Send a text message",
+      "webhookId": "a7253ea3-4e3b-4b8f-b6bb-46086451ec4f",
+      "credentials": {
+        "telegramApi": {
+          "id": "1EBMvPcqpulLXPbU",
+          "name": "Telegram account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "Runs every Monday at 9 AM IST",
+        "height": 80,
+        "width": 176
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        -64,
+        208
+      ],
+      "typeVersion": 1,
+      "id": "5ca5dd8e-ba78-4edc-9956-c3d7ba7e8019",
+      "name": "Sticky Note"
+    },
+    {
+      "parameters": {
+        "content": "if error-send to telegram",
+        "height": 80,
+        "width": 192
+      },
+      "type": "n8n-nodes-base.stickyNote",
+      "position": [
+        928,
+        464
+      ],
+      "typeVersion": 1,
+      "id": "3fa808bc-60b5-46af-b9e5-f5adc8e1db9c",
+      "name": "Sticky Note1"
+    },
+    {
+      "parameters": {
+        "fromEmail": "stonks@mayojs.xyz",
+        "toEmail": "as3006533@gmail.com",
+        "subject": "=stonk update",
+        "html": "={{ $json.htmlReport }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1440,
+        48
+      ],
+      "id": "44f70775-4e65-4f7f-95f9-bba50ca3e620",
+      "name": "POST - SMTP",
+      "webhookId": "11d5217d-1ea8-48b5-a2cb-77a719da7130",
+      "credentials": {
+        "smtp": {
+          "id": "a5I4q1IUwm7OlOHn",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const YahooFinance = require('yahoo-finance2').default;\nconst yf = new YahooFinance();\nconst tickers = ['^GSPC', 'AAPL', 'NVDA', 'BTC-USD'];\n\n\n\nasync function getStockData(symbol) {\n  const today = new Date();\n  const sevenDaysAgo = new Date();\n  sevenDaysAgo.setDate(today.getDate() - 7);\n\n  const period1 = sevenDaysAgo.toISOString().split('T')[0];\n  const period2 = today.toISOString().split('T')[0];\n\n  try {\n    const history = await yf.historical(symbol, { period1, period2, interval: '1d' });\n    const quote = await yf.quote(symbol);\n    const searchResults = await yf.search(symbol);\n    const headlines = searchResults.news ? searchResults.news.map(n => n.title).slice(0, 5) : [];\n\n    if (!history || history.length === 0) return { error: `No history for ${symbol}` };\n\n    const startOfWeek = history[0];\n    \n    // --- THE FIX: MATH FOR H & L ---\n    const weeklyHigh = Math.max(...history.map(day => day.high));\n    const weeklyLow = Math.min(...history.map(day => day.low));\n    // -------------------------------\n\n    const pChange = ((quote.regularMarketPrice - startOfWeek.open) / startOfWeek.open) * 100;\n    const vibePrompt = `Ticker: ${symbol}. Price: ${quote.regularMarketPrice}. Weekly Range: ${weeklyLow.toFixed(2)} - ${weeklyHigh.toFixed(2)}. Headlines: ${headlines.join(' | ')}.`;\n\n    return {\n      ticker: symbol,\n      name: quote.shortName || symbol,\n      currentPrice: quote.regularMarketPrice,\n      weeklyHigh: weeklyHigh.toFixed(2), // Flex the high\n      weeklyLow: weeklyLow.toFixed(2),   // Flex the low\n      percentChange: pChange.toFixed(2),\n      vibePrompt: vibePrompt\n    };\n\n  } catch (error) {\n    return { ticker: symbol, error: \"Yahoo API Failed\", message: error.message };\n  }\n}\n\nconst returnData = [];\nfor (const ticker of tickers) {\n  const data = await getStockData(ticker);\n  returnData.push({ json: data });\n}\n\nreturn returnData;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        48
+      ],
+      "id": "c94748b8-974b-4c01-b1f8-4c6bb062d3ea",
+      "name": "GET - yahooFinance"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "models/gemma-3-27b-it",
+          "mode": "list",
+          "cachedResultName": "models/gemma-3-27b-it"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=System Prompt: You are a Lead Quantitative Strategist. Your goal is to synthesize raw market data with qualitative news sentiment to provide a high-signal briefing for a private investor.\n\nTask: Analyze the provided data for {{ $json.ticker }}.\n\nPrice Action: Compare the current price (${{ $json.currentPrice }}) to the weekly range ({{ $json.weeklyLow }} - {{ $json.weeklyHigh }}). Is it testing a breakout or a breakdown?\n\nSentiment Synthesis: Analyze these headlines: {{ $json.vibePrompt }}. Identify the primary catalyst (e.g., earnings, macro, tech pivot).\n\nThe Verdict: Provide a one-sentence \"Market Vibe\" that explains the divergence or convergence between the price and the news.\n\nConstraint: Keep the response under 40 words. No fluff. Be sharp and objective. Response should be in text format."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.googleGemini",
+      "typeVersion": 1,
+      "position": [
+        416,
+        192
+      ],
+      "id": "22f21f0d-2479-4936-b6a3-0bf5fb5ff58a",
+      "name": "Message a model",
+      "credentials": {
+        "googlePalmApi": {
+          "id": "JVLL4Lta9ZpYqjjH",
+          "name": "Google Gemini(PaLM) Api account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "let stockCards = \"\";\n\n// Loop through every stock item and generate the HTML card for each\nfor (const item of $input.all()) {\n  const stock = item.json;\n  stockCards += `\n    <div class=\"card\">\n      <div class=\"ticker-header\">\n        <span class=\"ticker-name\">${stock.name} (${stock.ticker}) </span>\n        <span class=\"price\"> $${stock.price}</span>\n      </div>\n      <div class=\"stats\">\n        <strong>Weekly Change:</strong> ${stock.change} | \n        <strong>Range:</strong> ${stock.range}\n      </div>\n      <div class=\"vibe-box\">\n        <strong>AI Vibe Check:</strong> \"${stock.vibeCheck}\"\n      </div>\n    </div>\n  `;\n}\n\n// Wrap the combined cards in your main layout\nconst finalHtml = `\n<!DOCTYPE html>\n<html>\n<head>\n<style>\n  .container { font-family: 'Segoe UI', Arial, sans-serif; max-width: 600px; margin: auto; border: 1px solid #e0e0e0; border-radius: 10px; overflow: hidden; }\n  .header { background-color: #1a1a1a; color: #ffffff; padding: 20px; text-align: center; }\n  .card { padding: 20px; border-bottom: 1px solid #f0f0f0; }\n  .ticker-header { display: flex; justify-content: space-between; align-items: center; }\n  .ticker-name { font-size: 18px; font-weight: bold; color: #333; }\n  .price { font-size: 20px; font-weight: bold; color: #2ecc71; }\n  .stats { font-size: 12px; color: #666; margin-top: 5px; }\n  .vibe-box { background-color: #f9f9f9; border-left: 4px solid #3498db; padding: 10px; margin-top: 15px; font-style: italic; color: #444; }\n  .footer { background-color: #f4f4f4; padding: 10px; text-align: center; font-size: 11px; color: #888; }\n</style>\n</head>\n<body>\n  <div class=\"container\">\n    <div class=\"header\">\n      <h2 style=\"margin:0;\">Weekly Market Briefing</h2>\n      <p style=\"margin:5px 0 0; font-size:14px; opacity:0.8;\">Automated Intelligence via mayojs.xyz</p>\n    </div>\n    ${stockCards}\n    <div class=\"footer\">\n      Generated by n8n on Docker. Managed by Ankit Sharma. <br>\n      © 2025 mayojs.xyz \n    </div>\n  </div>\n</body>\n</html>\n`;\n\nreturn { htmlReport: finalHtml };"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1216,
+        48
+      ],
+      "id": "92226610-db6d-4d46-8ee8-57e72e7759ca",
+      "name": "combineAllStocks"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        768,
+        64
+      ],
+      "id": "fc439319-f753-44b5-a08f-6f9925518e2a",
+      "name": "Merge"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        -32,
+        48
+      ],
+      "id": "797f6f05-b77f-4727-af92-10c4405d7157",
+      "name": "Weekly"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "organize-stonks": {
+      "main": [
+        [
+          {
+            "node": "combineAllStocks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Error Trigger": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET - yahooFinance": {
+      "main": [
+        [
+          {
+            "node": "Message a model",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Message a model": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "combineAllStocks": {
+      "main": [
+        [
+          {
+            "node": "POST - SMTP",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "organize-stonks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Weekly": {
+      "main": [
+        [
+          {
+            "node": "GET - yahooFinance",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "timeSavedMode": "fixed",
+    "timezone": "Asia/Kolkata",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "539a7d4c-7cb0-484a-a6ad-d1582afcb14b",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "66ab7d40aff6521da7c8eee60036e4bdb51b63e2d3d786574c0b05464b49ed49"
+  },
+  "id": "yQmVBcadbI8Dd0er",
+  "tags": []
+}

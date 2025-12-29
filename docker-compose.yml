@@ -1,0 +1,18 @@
+version: '3.8'
+
+services:
+  n8n:
+    build: .
+    container_name: n8n
+    restart: always
+    ports:
+      - "5678:5678"
+    environment:
+      # Allow the library to be imported in the Code Node
+      - NODE_FUNCTION_ALLOW_EXTERNAL=yahoo-finance2
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+volumes:
+  n8n_data:
+    external: true
